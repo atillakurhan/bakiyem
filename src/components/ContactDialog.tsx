@@ -14,9 +14,10 @@ interface Props {
   onOpenChange: (o: boolean) => void;
   userId: string;
   initial?: any;
+  onCreated?: (id: string) => void;
 }
 
-export const ContactDialog = ({ open, onOpenChange, userId, initial }: Props) => {
+export const ContactDialog = ({ open, onOpenChange, userId, initial, onCreated }: Props) => {
   const qc = useQueryClient();
   const [form, setForm] = useState({
     name: initial?.name ?? "",
@@ -32,14 +33,18 @@ export const ContactDialog = ({ open, onOpenChange, userId, initial }: Props) =>
       if (initial?.id) {
         const { error } = await supabase.from("contacts").update(form).eq("id", initial.id);
         if (error) throw error;
+        return initial.id as string;
       } else {
-        const { error } = await supabase.from("contacts").insert({ ...form, user_id: userId });
+        const { data, error } = await supabase.from("contacts").insert({ ...form, user_id: userId }).select("id").single();
         if (error) throw error;
+        return data.id as string;
       }
     },
-    onSuccess: () => {
+    onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ["contacts"] });
       toast.success(initial?.id ? "Cari güncellendi" : "Cari eklendi");
+      if (!initial?.id && onCreated && id) onCreated(id);
+      setForm({ name: "", phone: "", email: "", address: "", notes: "" });
       onOpenChange(false);
     },
     onError: (e: any) => toast.error(e.message),
