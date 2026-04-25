@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { TransactionDialog } from "@/components/TransactionDialog";
 import { TransactionDetail } from "@/components/TransactionDetail";
 import { ContactDialog } from "@/components/ContactDialog";
+import { FontSizeControl } from "@/components/FontSizeControl";
 import { formatCurrency, formatDate, isOverdue } from "@/lib/format";
 import { toast } from "sonner";
 import {
@@ -170,9 +171,12 @@ const Dashboard = () => {
               <p className="text-xs text-muted-foreground">{user.email}</p>
             </div>
           </div>
-          <Button variant="ghost" size="sm" onClick={signOut}>
-            <LogOut className="w-4 h-4 mr-2" />Çıkış
-          </Button>
+          <div className="flex items-center gap-2">
+            <FontSizeControl />
+            <Button variant="ghost" size="sm" onClick={signOut}>
+              <LogOut className="w-4 h-4 mr-2" />Çıkış
+            </Button>
+          </div>
         </div>
       </header>
 
