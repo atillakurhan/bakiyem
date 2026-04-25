@@ -33,6 +33,7 @@ const Dashboard = () => {
   const [txDefaultType, setTxDefaultType] = useState<"receivable" | "payable">("receivable");
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
   const [editContact, setEditContact] = useState<any>(null);
+  const [contactSearch, setContactSearch] = useState("");
   const [detailTx, setDetailTx] = useState<any>(null);
 
   useEffect(() => { document.title = "Cari Takip — Alacak Verecek Yönetimi"; }, []);
@@ -330,13 +331,44 @@ const Dashboard = () => {
 
           {/* CARİLER */}
           <TabsContent value="contacts" className="space-y-3">
-            {contactSummaries.length === 0 ? (
-              <Card className="p-12 text-center">
-                <Users className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
-                <p className="text-muted-foreground">Henüz cari yok. "Yeni Cari" butonundan ekleyin.</p>
-              </Card>
-            ) : (
-              contactSummaries.map(({ contact, receivable, payable, openCount }) => {
+            <Card className="p-3">
+              <div className="relative">
+                <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+                <Input
+                  placeholder="Cari ara (isim, telefon, e-posta, adres)..."
+                  value={contactSearch}
+                  onChange={e => setContactSearch(e.target.value)}
+                  className="pl-9"
+                />
+              </div>
+            </Card>
+            {(() => {
+              const s = contactSearch.toLowerCase().trim();
+              const filtered = s
+                ? contactSummaries.filter(({ contact }) =>
+                    contact.name?.toLowerCase().includes(s) ||
+                    contact.phone?.toLowerCase().includes(s) ||
+                    contact.email?.toLowerCase().includes(s) ||
+                    contact.address?.toLowerCase().includes(s)
+                  )
+                : contactSummaries;
+              if (contactSummaries.length === 0) {
+                return (
+                  <Card className="p-12 text-center">
+                    <Users className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+                    <p className="text-muted-foreground">Henüz cari yok. "Yeni Cari" butonundan ekleyin.</p>
+                  </Card>
+                );
+              }
+              if (filtered.length === 0) {
+                return (
+                  <Card className="p-12 text-center">
+                    <Search className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
+                    <p className="text-muted-foreground">Aramayla eşleşen cari bulunamadı.</p>
+                  </Card>
+                );
+              }
+              return filtered.map(({ contact, receivable, payable, openCount }) => {
                 const net = receivable - payable;
                 return (
                   <Card key={contact.id} className="p-4">
@@ -379,8 +411,8 @@ const Dashboard = () => {
                     </div>
                   </Card>
                 );
-              })
-            )}
+              });
+            })()}
           </TabsContent>
         </Tabs>
       </main>
