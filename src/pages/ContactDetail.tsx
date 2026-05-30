@@ -35,6 +35,7 @@ const ContactDetail = () => {
   const [editOpen, setEditOpen] = useState(false);
   const [detailTx, setDetailTx] = useState<any>(null);
   const [quickPaymentTx, setQuickPaymentTx] = useState<any>(null);
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   const { data: contact, isLoading: loadingContact } = useQuery({
     queryKey: ["contact", id],
@@ -245,7 +246,16 @@ const ContactDetail = () => {
           <Button onClick={() => { setTxDefaultType("payable"); setTxDialogOpen(true); }} variant="secondary" className="gap-2">
             <ArrowUpRight className="w-4 h-4" />Verecek Ekle
           </Button>
+          <Button
+            onClick={() => setBulkOpen(true)}
+            variant="outline"
+            className="gap-2 ml-auto"
+            disabled={summary.remainingR <= 0 && summary.remainingP <= 0}
+          >
+            <Wallet className="w-4 h-4" />Toplu Tahsilat/Ödeme
+          </Button>
         </div>
+
 
         {/* İşlem listesi */}
         <Card className="p-4">
