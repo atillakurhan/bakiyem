@@ -1,6 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { Navigate } from "react-router-dom";
+import { Navigate, useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { useAuth } from "@/hooks/useAuth";
 import { Button } from "@/components/ui/button";
@@ -25,6 +25,7 @@ import {
 const Dashboard = () => {
   const { user, loading, signOut } = useAuth();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [tab, setTab] = useState("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
@@ -371,7 +372,11 @@ const Dashboard = () => {
               return filtered.map(({ contact, receivable, payable, openCount }) => {
                 const net = receivable - payable;
                 return (
-                  <Card key={contact.id} className="p-4">
+                  <Card
+                    key={contact.id}
+                    className="p-4 cursor-pointer hover:shadow-md transition"
+                    onClick={() => navigate(`/contact/${contact.id}`)}
+                  >
                     <div className="flex items-center gap-4">
                       <div className="w-11 h-11 rounded-full bg-primary/10 text-primary grid place-items-center font-semibold shrink-0">
                         {contact.name.charAt(0).toUpperCase()}
@@ -394,7 +399,7 @@ const Dashboard = () => {
                         </div>
                       </div>
                       <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
+                        <DropdownMenuTrigger asChild onClick={(e) => e.stopPropagation()}>
                           <Button variant="ghost" size="icon"><MoreVertical className="w-4 h-4" /></Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end">

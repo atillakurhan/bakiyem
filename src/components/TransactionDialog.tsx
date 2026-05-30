@@ -19,7 +19,9 @@ interface Props {
   onOpenChange: (o: boolean) => void;
   userId: string;
   defaultType?: "receivable" | "payable";
+  presetContactId?: string;
 }
+
 
 interface LineItem {
   id: string;
@@ -50,12 +52,12 @@ const buildDescription = (lines: LineItem[], note: string) => {
   return note.trim() ? `${block}\n\n${note.trim()}` : block;
 };
 
-export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "receivable" }: Props) => {
+export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "receivable", presetContactId }: Props) => {
   const qc = useQueryClient();
   const today = new Date().toISOString().slice(0, 10);
   const [form, setForm] = useState({
     type: defaultType,
-    contact_id: "",
+    contact_id: presetContactId ?? "",
     amount: "",
     description: "",
     invoice_number: "",
@@ -70,8 +72,16 @@ export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "r
   const [newContactOpen, setNewContactOpen] = useState(false);
 
   useEffect(() => {
-    if (open) setForm(f => ({ ...f, type: defaultType }));
-  }, [defaultType, open]);
+    if (open) {
+      setForm(f => ({
+        ...f,
+        type: defaultType,
+        contact_id: presetContactId ?? f.contact_id,
+      }));
+    }
+  }, [defaultType, open, presetContactId]);
+
+
 
   const { data: contacts = [] } = useQuery({
     queryKey: ["contacts", userId],
