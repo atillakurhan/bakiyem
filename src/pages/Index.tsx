@@ -372,7 +372,11 @@ const Dashboard = () => {
               return filtered.map(({ contact, receivable, payable, openCount }) => {
                 const net = receivable - payable;
                 return (
-                  <Card key={contact.id} className="p-4">
+                  <Card
+                    key={contact.id}
+                    className="p-4 cursor-pointer hover:shadow-md transition"
+                    onClick={() => navigate(`/contact/${contact.id}`)}
+                  >
                     <div className="flex items-center gap-4">
                       <div className="w-11 h-11 rounded-full bg-primary/10 text-primary grid place-items-center font-semibold shrink-0">
                         {contact.name.charAt(0).toUpperCase()}
