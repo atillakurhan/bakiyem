@@ -369,6 +369,15 @@ const ContactDetail = () => {
         onClose={() => setQuickPaymentTx(null)}
         userId={user.id}
       />
+      <BulkPaymentDialog
+        open={bulkOpen}
+        onClose={() => setBulkOpen(false)}
+        userId={user.id}
+        transactions={transactions}
+        remainingR={summary.remainingR}
+        remainingP={summary.remainingP}
+        contactName={contact.name}
+      />
     </div>
   );
 };
@@ -435,6 +444,201 @@ const QuickPaymentDialog = ({ transaction, onClose, userId }: { transaction: any
           <Button variant="outline" onClick={onClose}>İptal</Button>
           <Button onClick={() => mutation.mutate()} disabled={mutation.isPending}>
             {mutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}Kaydet
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+
+// Toplu tahsilat/ödeme dialog — bir kerede büyük bir miktar girilir, FIFO ile açık işlemlere dağıtılır
+interface BulkProps {
+  open: boolean;
+  onClose: () => void;
+  userId: string;
+  transactions: any[];
+  remainingR: number;
+  remainingP: number;
+  contactName: string;
+}
+
+const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, remainingP, contactName }: BulkProps) => {
+  const qc = useQueryClient();
+  const [type, setType] = useState<"receivable" | "payable">("receivable");
+  const [amount, setAmount] = useState("");
+  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [note, setNote] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      // Hangi yön daha mantıklı varsayılan?
+      setType(remainingR >= remainingP ? "receivable" : "payable");
+      setAmount("");
+      setDate(new Date().toISOString().slice(0, 10));
+      setNote("");
+    }
+  }, [open, remainingR, remainingP]);
+
+  // Seçili tipte açık işlemler — eski tarihliden yeniye doğru (FIFO)
+  const openTx = useMemo(() => {
+    return transactions
+      .filter((t: any) => t.type === type && t.status !== "paid" && t.status !== "cancelled")
+      .map((t: any) => {
+        const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
+        return { ...t, _paid: paid, _remaining: Number(t.amount) - paid };
+      })
+      .filter((t: any) => t._remaining > 0)
+      .sort((a: any, b: any) => {
+        const ad = a.due_date || a.issue_date;
+        const bd = b.due_date || b.issue_date;
+        return new Date(ad).getTime() - new Date(bd).getTime();
+      });
+  }, [transactions, type]);
+
+  const totalRemaining = type === "receivable" ? remainingR : remainingP;
+
+  // Dağılım önizleme
+  const allocation = useMemo(() => {
+    const amt = parseFloat(amount) || 0;
+    if (amt <= 0) return [] as { tx: any; alloc: number }[];
+    let left = amt;
+    const out: { tx: any; alloc: number }[] = [];
+    for (const t of openTx) {
+      if (left <= 0) break;
+      const a = Math.min(left, t._remaining);
+      out.push({ tx: t, alloc: a });
+      left -= a;
+    }
+    return out;
+  }, [amount, openTx]);
+
+  const amountNum = parseFloat(amount) || 0;
+  const allocated = allocation.reduce((s, a) => s + a.alloc, 0);
+  const leftover = Math.max(0, amountNum - allocated);
+
+  const mutation = useMutation({
+    mutationFn: async () => {
+      if (amountNum <= 0) throw new Error("Geçerli tutar girin");
+      if (allocation.length === 0) throw new Error("Dağıtılacak açık işlem yok");
+      const rows = allocation.map(({ tx, alloc }) => ({
+        user_id: userId,
+        transaction_id: tx.id,
+        amount: alloc,
+        payment_date: date,
+        note: note ? `${note} (toplu)` : "Toplu tahsilat/ödeme",
+      }));
+      const { error } = await supabase.from("payments").insert(rows);
+      if (error) throw error;
+      return rows.length;
+    },
+    onSuccess: (count) => {
+      qc.invalidateQueries({ queryKey: ["transactions"] });
+      qc.invalidateQueries({ queryKey: ["payments"] });
+      toast.success(`${count} işleme dağıtıldı`);
+      onClose();
+    },
+    onError: (e: any) => toast.error(e.message),
+  });
+
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent className="max-w-lg">
+        <DialogHeader>
+          <DialogTitle>Toplu Tahsilat / Ödeme — {contactName}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setType("receivable")}
+              className={`p-3 rounded-lg border-2 transition text-sm font-medium ${type === "receivable" ? "border-receivable bg-receivable-soft text-receivable" : "border-border"}`}
+            >
+              Alacak Tahsilatı
+              <div className="text-xs font-normal mt-0.5 opacity-80">Kalan: {formatCurrency(remainingR)}</div>
+            </button>
+            <button
+              type="button"
+              onClick={() => setType("payable")}
+              className={`p-3 rounded-lg border-2 transition text-sm font-medium ${type === "payable" ? "border-payable bg-payable-soft text-payable" : "border-border"}`}
+            >
+              Borç Ödemesi
+              <div className="text-xs font-normal mt-0.5 opacity-80">Kalan: {formatCurrency(remainingP)}</div>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <Label>Toplam Tutar</Label>
+              <Input
+                type="number"
+                step="0.01"
+                placeholder={totalRemaining.toString()}
+                value={amount}
+                onChange={e => setAmount(e.target.value)}
+              />
+              <button
+                type="button"
+                onClick={() => setAmount(totalRemaining.toString())}
+                className="text-xs text-primary mt-1 hover:underline"
+              >
+                Hepsini kapat ({formatCurrency(totalRemaining)})
+              </button>
+            </div>
+            <div><Label>Tarih</Label><Input type="date" value={date} onChange={e => setDate(e.target.value)} /></div>
+          </div>
+
+          <div>
+            <Label>Not (opsiyonel)</Label>
+            <Textarea rows={2} value={note} onChange={e => setNote(e.target.value)} />
+          </div>
+
+          {/* Dağılım önizleme */}
+          {amountNum > 0 && (
+            <div className="border rounded-lg p-3 bg-muted/30 space-y-2 max-h-60 overflow-y-auto">
+              <div className="text-xs font-medium text-muted-foreground">
+                Dağılım önizleme (vadesi en eski olandan başlar)
+              </div>
+              {allocation.length === 0 ? (
+                <div className="text-sm text-muted-foreground py-2">Açık işlem yok.</div>
+              ) : (
+                allocation.map(({ tx, alloc }) => (
+                  <div key={tx.id} className="flex items-center justify-between text-sm border-b last:border-0 pb-1.5">
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate">
+                        {tx.invoice_number || `İşlem ${formatDate(tx.issue_date)}`}
+                      </div>
+                      <div className="text-xs text-muted-foreground">
+                        Kalan: {formatCurrency(tx._remaining)}
+                        {tx.due_date && ` • Vade: ${formatDate(tx.due_date)}`}
+                      </div>
+                    </div>
+                    <div className="text-right shrink-0 ml-2">
+                      <div className="font-semibold text-success">{formatCurrency(alloc)}</div>
+                      {alloc >= tx._remaining && (
+                        <div className="text-xs text-success">Kapanır</div>
+                      )}
+                    </div>
+                  </div>
+                ))
+              )}
+              {leftover > 0 && (
+                <div className="flex items-center justify-between text-sm pt-2 border-t text-warning">
+                  <span>Artan (dağıtılamayan)</span>
+                  <span className="font-semibold">{formatCurrency(leftover)}</span>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+        <DialogFooter>
+          <Button variant="outline" onClick={onClose}>İptal</Button>
+          <Button
+            onClick={() => mutation.mutate()}
+            disabled={mutation.isPending || amountNum <= 0 || allocation.length === 0}
+          >
+            {mutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
+            Dağıt ve Kaydet
           </Button>
         </DialogFooter>
       </DialogContent>
