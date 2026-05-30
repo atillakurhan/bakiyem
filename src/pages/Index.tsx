@@ -25,6 +25,7 @@ import {
 const Dashboard = () => {
   const { user, loading, signOut } = useAuth();
   const qc = useQueryClient();
+  const navigate = useNavigate();
   const [tab, setTab] = useState("all");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("all");
