@@ -69,18 +69,27 @@ const Auth = () => {
         </div>
 
         <Card className="p-6 shadow-lg">
-          <div className="flex gap-2 mb-6 p-1 bg-muted rounded-lg">
-            <button
-              type="button"
-              onClick={() => setMode("login")}
-              className={`flex-1 py-2 rounded-md text-sm font-medium transition ${mode === "login" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
-            >Giriş Yap</button>
-            <button
-              type="button"
-              onClick={() => setMode("signup")}
-              className={`flex-1 py-2 rounded-md text-sm font-medium transition ${mode === "signup" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
-            >Kayıt Ol</button>
-          </div>
+          {mode !== "forgot" && (
+            <div className="flex gap-2 mb-6 p-1 bg-muted rounded-lg">
+              <button
+                type="button"
+                onClick={() => setMode("login")}
+                className={`flex-1 py-2 rounded-md text-sm font-medium transition ${mode === "login" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
+              >Giriş Yap</button>
+              <button
+                type="button"
+                onClick={() => setMode("signup")}
+                className={`flex-1 py-2 rounded-md text-sm font-medium transition ${mode === "signup" ? "bg-background shadow-sm" : "text-muted-foreground"}`}
+              >Kayıt Ol</button>
+            </div>
+          )}
+
+          {mode === "forgot" && (
+            <div className="mb-4">
+              <h2 className="text-lg font-semibold">Şifremi Unuttum</h2>
+              <p className="text-sm text-muted-foreground mt-1">E-posta adresinize sıfırlama bağlantısı göndereceğiz.</p>
+            </div>
+          )}
 
           <form onSubmit={handleSubmit} className="space-y-4">
             {mode === "signup" && (
@@ -99,14 +108,28 @@ const Auth = () => {
               <Label htmlFor="email">E-posta</Label>
               <Input id="email" type="email" value={email} onChange={e => setEmail(e.target.value)} required />
             </div>
-            <div className="space-y-2">
-              <Label htmlFor="password">Şifre</Label>
-              <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} />
-            </div>
+            {mode !== "forgot" && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="password">Şifre</Label>
+                  {mode === "login" && (
+                    <button type="button" onClick={() => setMode("forgot")} className="text-xs text-primary hover:underline">
+                      Şifremi unuttum
+                    </button>
+                  )}
+                </div>
+                <Input id="password" type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={6} />
+              </div>
+            )}
             <Button type="submit" className="w-full" disabled={submitting}>
               {submitting && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
-              {mode === "login" ? "Giriş Yap" : "Hesap Oluştur"}
+              {mode === "login" ? "Giriş Yap" : mode === "signup" ? "Hesap Oluştur" : "Sıfırlama Bağlantısı Gönder"}
             </Button>
+            {mode === "forgot" && (
+              <Button type="button" variant="ghost" className="w-full" onClick={() => setMode("login")}>
+                Giriş sayfasına dön
+              </Button>
+            )}
           </form>
         </Card>
       </div>
