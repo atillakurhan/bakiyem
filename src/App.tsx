@@ -8,6 +8,7 @@ import { FontSizeProvider } from "@/hooks/useFontSize";
 import Index from "./pages/Index.tsx";
 import Auth from "./pages/Auth.tsx";
 import ContactDetail from "./pages/ContactDetail.tsx";
+import ResetPassword from "./pages/ResetPassword.tsx";
 import NotFound from "./pages/NotFound.tsx";
 
 
@@ -25,6 +26,7 @@ const App = () => (
             <Route path="/" element={<Index />} />
             <Route path="/auth" element={<Auth />} />
             <Route path="/contact/:id" element={<ContactDetail />} />
+            <Route path="/reset-password" element={<ResetPassword />} />
             <Route path="*" element={<NotFound />} />
           </Routes>
         </AuthProvider>
