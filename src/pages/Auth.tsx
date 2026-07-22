@@ -12,7 +12,7 @@ import { Wallet, Loader2 } from "lucide-react";
 const Auth = () => {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"login" | "signup" | "forgot">("login");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [companyName, setCompanyName] = useState("");
@@ -38,6 +38,13 @@ const Auth = () => {
         });
         if (error) throw error;
         toast.success("Hesap oluşturuldu! Giriş yapabilirsiniz.");
+      } else if (mode === "forgot") {
+        const { error } = await supabase.auth.resetPasswordForEmail(email, {
+          redirectTo: `${window.location.origin}/reset-password`,
+        });
+        if (error) throw error;
+        toast.success("Sıfırlama bağlantısı e-postanıza gönderildi");
+        setMode("login");
       } else {
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
