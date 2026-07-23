@@ -36,8 +36,11 @@ import Auth from "@/pages/Auth";
 import ResetPassword from "@/pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
 
-const renderWithRouter = (initialEntries: string[]) =>
-  render(
+const renderWithRouter = (initialEntries: string[]) => {
+  // Sync jsdom's window.location with the initial route so components that
+  // read window.location.search/hash (PKCE ?code=..., error_description) work.
+  window.history.replaceState({}, "", initialEntries[0]);
+  return render(
     <MemoryRouter initialEntries={initialEntries}>
       <AuthProvider>
         <Routes>
@@ -48,6 +51,7 @@ const renderWithRouter = (initialEntries: string[]) =>
       </AuthProvider>
     </MemoryRouter>
   );
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
