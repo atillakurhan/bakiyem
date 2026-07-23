@@ -3,26 +3,27 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-// ---- Mock supabase client ----
-const authMock = {
-  signInWithPassword: vi.fn(),
-  signUp: vi.fn(),
-  signOut: vi.fn().mockResolvedValue({ error: null }),
-  resetPasswordForEmail: vi.fn(),
-  exchangeCodeForSession: vi.fn(),
-  updateUser: vi.fn(),
-  getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
-  onAuthStateChange: vi.fn().mockReturnValue({
-    data: { subscription: { unsubscribe: vi.fn() } },
-  }),
-};
+// ---- Mock supabase client (hoisted so vi.mock can access it) ----
+const { authMock, toastMock } = vi.hoisted(() => ({
+  authMock: {
+    signInWithPassword: vi.fn(),
+    signUp: vi.fn(),
+    signOut: vi.fn().mockResolvedValue({ error: null }),
+    resetPasswordForEmail: vi.fn(),
+    exchangeCodeForSession: vi.fn(),
+    updateUser: vi.fn(),
+    getSession: vi.fn().mockResolvedValue({ data: { session: null } }),
+    onAuthStateChange: vi.fn().mockReturnValue({
+      data: { subscription: { unsubscribe: vi.fn() } },
+    }),
+  },
+  toastMock: { success: vi.fn(), error: vi.fn() },
+}));
 
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: { auth: authMock },
 }));
 
-// ---- Mock toast ----
-const toastMock = { success: vi.fn(), error: vi.fn() };
 vi.mock("sonner", () => ({ toast: toastMock, Toaster: () => null }));
 
 // ---- Mock font size hook (used indirectly by some pages) ----
