@@ -19,7 +19,14 @@ const Auth = () => {
   const [fullName, setFullName] = useState("");
   const [submitting, setSubmitting] = useState(false);
 
-  useEffect(() => { document.title = "Giriş Yap | Cari Takip"; }, []);
+  useEffect(() => {
+    document.title = "Giriş Yap | Cari Takip";
+    // If user arrived here with a recovery/reset code, forward to reset page
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("code") || window.location.hash.includes("type=recovery")) {
+      navigate("/reset-password" + window.location.search + window.location.hash, { replace: true });
+    }
+  }, [navigate]);
 
   if (loading) return <div className="min-h-screen grid place-items-center"><Loader2 className="animate-spin" /></div>;
   if (user) return <Navigate to="/" replace />;
