@@ -14,15 +14,60 @@ const ResetPassword = () => {
   const [confirm, setConfirm] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [ready, setReady] = useState(false);
+  const [checking, setChecking] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = "Şifre Sıfırla | Cari Takip";
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
-      if (event === "PASSWORD_RECOVERY" || event === "SIGNED_IN") setReady(true);
+
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
+        setReady(true);
+        setChecking(false);
+      }
     });
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (session) setReady(true);
-    });
+
+    (async () => {
+      try {
+        const url = new URL(window.location.href);
+        const code = url.searchParams.get("code");
+        const errorDescription =
+          url.searchParams.get("error_description") ||
+          new URLSearchParams(window.location.hash.replace(/^#/, "")).get("error_description");
+
+        if (errorDescription) {
+          setErrorMsg(decodeURIComponent(errorDescription.replace(/\+/g, " ")));
+          setChecking(false);
+          return;
+        }
+
+        // PKCE flow: exchange ?code=... for a session
+        if (code) {
+          const { error } = await supabase.auth.exchangeCodeForSession(code);
+          if (error) {
+            setErrorMsg("Sıfırlama bağlantısı geçersiz ya da süresi dolmuş. Lütfen yeni bir bağlantı isteyin.");
+            setChecking(false);
+            return;
+          }
+          // clean the URL
+          window.history.replaceState({}, "", "/reset-password");
+          setReady(true);
+          setChecking(false);
+          return;
+        }
+
+        // Implicit/hash flow or already logged-in recovery session
+        const { data: { session } } = await supabase.auth.getSession();
+        if (session) {
+          setReady(true);
+        }
+        setChecking(false);
+      } catch (e: any) {
+        setErrorMsg(e?.message ?? "Bağlantı doğrulanamadı");
+        setChecking(false);
+      }
+    })();
+
     return () => subscription.unsubscribe();
   }, []);
 
@@ -55,9 +100,13 @@ const ResetPassword = () => {
           <p className="text-muted-foreground mt-2">Hesabınız için yeni bir şifre girin</p>
         </div>
         <Card className="p-6 shadow-lg">
-          {!ready ? (
+          {checking ? (
+            <div className="flex items-center justify-center py-8 text-muted-foreground">
+              <Loader2 className="w-5 h-5 mr-2 animate-spin" /> Bağlantı doğrulanıyor...
+            </div>
+          ) : !ready ? (
             <div className="text-sm text-muted-foreground text-center py-6">
-              Bu sayfayı e-postanızdaki sıfırlama bağlantısı üzerinden açmanız gerekiyor.
+              {errorMsg ?? "Bu sayfayı e-postanızdaki sıfırlama bağlantısı üzerinden açmanız gerekiyor."}
               <div className="mt-4">
                 <Button variant="outline" onClick={() => navigate("/auth")}>Giriş sayfasına dön</Button>
               </div>
