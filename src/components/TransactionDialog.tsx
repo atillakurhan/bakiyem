@@ -9,7 +9,9 @@ import { Textarea } from "@/components/ui/textarea";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Switch } from "@/components/ui/switch";
 import { ContactDialog } from "@/components/ContactDialog";
-import { formatCurrency } from "@/lib/format";
+import { errorMessage } from "@/lib/errors";
+import { formatCurrency, matches, todayISO } from "@/lib/format";
+import { round2 } from "@/lib/ledger";
 import { toast } from "sonner";
 import { Loader2, Search, Check, ChevronsUpDown, Plus, Trash2, FileText } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -38,7 +40,7 @@ const newLine = (): LineItem => ({
 });
 
 const lineTotal = (l: LineItem) =>
-  (parseFloat(l.qty) || 0) * (parseFloat(l.price) || 0);
+  round2((parseFloat(l.qty) || 0) * (parseFloat(l.price) || 0));
 
 const buildDescription = (lines: LineItem[], note: string) => {
   const valid = lines.filter(l => l.name.trim() && lineTotal(l) > 0);
@@ -54,7 +56,7 @@ const buildDescription = (lines: LineItem[], note: string) => {
 
 export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "receivable", presetContactId }: Props) => {
   const qc = useQueryClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayISO();
   const [form, setForm] = useState({
     type: defaultType,
     contact_id: presetContactId ?? "",
@@ -93,32 +95,29 @@ export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "r
   });
 
   const filteredContacts = useMemo(() => {
-    const s = contactSearch.toLowerCase().trim();
-    if (!s) return contacts;
-    return contacts.filter((c: any) =>
-      c.name.toLowerCase().includes(s) || c.phone?.toLowerCase().includes(s)
-    );
+    return contacts.filter(c => matches(contactSearch, c.name, c.phone));
   }, [contacts, contactSearch]);
 
-  const selectedContact = contacts.find((c: any) => c.id === form.contact_id);
+  const selectedContact = contacts.find((c) => c.id === form.contact_id);
 
   const linesTotal = useMemo(
     () => lines.reduce((s, l) => s + lineTotal(l), 0),
     [lines]
   );
 
-  const finalAmount = useLineItems ? linesTotal : parseFloat(form.amount) || 0;
+  const finalAmount = round2(useLineItems ? linesTotal : parseFloat(form.amount) || 0);
 
   const mutation = useMutation({
     mutationFn: async () => {
       if (!form.contact_id) throw new Error("Cari seçin");
-      if (finalAmount <= 0) throw new Error("Geçerli tutar girin");
+      if (finalAmount <= 0) throw new Error("Geçerli bir tutar girin");
+      if (form.due_date && form.due_date < form.issue_date) throw new Error("Vade, düzenleme tarihinden önce olamaz");
       const description = useLineItems
         ? buildDescription(lines, form.description)
         : form.description || null;
       const { error } = await supabase.from("transactions").insert({
         user_id: userId,
-        type: form.type as any,
+        type: form.type,
         contact_id: form.contact_id,
         amount: finalAmount,
         description: description || null,
@@ -130,7 +129,6 @@ export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "r
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
       toast.success("İşlem eklendi");
       // reset
       setForm({
@@ -141,7 +139,7 @@ export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "r
       setUseLineItems(false);
       onOpenChange(false);
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   return (
@@ -197,7 +195,7 @@ export const TransactionDialog = ({ open, onOpenChange, userId, defaultType = "r
                           Cari bulunamadı
                         </div>
                       ) : (
-                        filteredContacts.map((c: any) => (
+                        filteredContacts.map((c) => (
                           <button
                             key={c.id}
                             type="button"

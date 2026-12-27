@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
+import { errorMessage } from "@/lib/errors";
 import { toast } from "sonner";
 import { Loader2, KeyRound } from "lucide-react";
 
@@ -18,7 +19,7 @@ const ResetPassword = () => {
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
-    document.title = "Şifre Sıfırla | Cari Takip";
+    document.title = "Şifre Sıfırla | Bakiyem";
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "PASSWORD_RECOVERY" || (event === "SIGNED_IN" && session)) {
@@ -41,7 +42,7 @@ const ResetPassword = () => {
           return;
         }
 
-        // PKCE flow: exchange ?code=... for a session
+        // Bağlantıdaki kodu oturuma çevir
         if (code) {
           const { error } = await supabase.auth.exchangeCodeForSession(code);
           if (error) {
@@ -49,21 +50,21 @@ const ResetPassword = () => {
             setChecking(false);
             return;
           }
-          // clean the URL
+          // Kod adres çubuğunda kalmasın
           window.history.replaceState({}, "", "/reset-password");
           setReady(true);
           setChecking(false);
           return;
         }
 
-        // Implicit/hash flow or already logged-in recovery session
+        // Kod yoksa bağlantı oturumu zaten açmış olabilir
         const { data: { session } } = await supabase.auth.getSession();
         if (session) {
           setReady(true);
         }
         setChecking(false);
-      } catch (e: any) {
-        setErrorMsg(e?.message ?? "Bağlantı doğrulanamadı");
+      } catch (e) {
+        setErrorMsg(errorMessage(e));
         setChecking(false);
       }
     })();
@@ -82,8 +83,8 @@ const ResetPassword = () => {
       toast.success("Şifreniz güncellendi");
       await supabase.auth.signOut();
       navigate("/auth");
-    } catch (err: any) {
-      toast.error(err.message ?? "Bir hata oluştu");
+    } catch (err) {
+      toast.error(errorMessage(err));
     } finally {
       setSubmitting(false);
     }

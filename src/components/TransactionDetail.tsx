@@ -9,13 +9,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { Card } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { toast } from "sonner";
-import { formatCurrency, formatDate, isOverdue } from "@/lib/format";
+import { errorMessage } from "@/lib/errors";
+import { formatCurrency, formatDate, isOverdue, todayISO } from "@/lib/format";
+import { STATUS_LABEL, parsePayment, round2, statusFor, type Transaction } from "@/lib/ledger";
 import { Trash2, Plus, FileText, Calendar, User as UserIcon, AlertCircle } from "lucide-react";
 
 interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
-  transaction: any | null;
+  transaction: Transaction | null;
   userId: string;
 }
 
@@ -23,9 +25,9 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
   const qc = useQueryClient();
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentNote, setPaymentNote] = useState("");
-  const [paymentDate, setPaymentDate] = useState(new Date().toISOString().slice(0, 10));
+  const [paymentDate, setPaymentDate] = useState(todayISO());
 
-  const { data: payments = [] } = useQuery({
+  const { data: payments = [], isSuccess: paymentsLoaded } = useQuery({
     queryKey: ["payments", transaction?.id],
     enabled: !!transaction?.id,
     queryFn: async () => {
@@ -36,10 +38,12 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
     },
   });
 
+  const totalPaid = round2(payments.reduce((s, p) => s + Number(p.amount), 0));
+  const remaining = transaction ? round2(Number(transaction.amount) - totalPaid) : 0;
+
   const addPayment = useMutation({
     mutationFn: async () => {
-      const amt = parseFloat(paymentAmount);
-      if (!amt || amt <= 0) throw new Error("Geçerli tutar girin");
+      const amt = parsePayment(paymentAmount, remaining);
       const { error } = await supabase.from("payments").insert({
         user_id: userId, transaction_id: transaction.id,
         amount: amt, payment_date: paymentDate, note: paymentNote || null,
@@ -49,11 +53,10 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
       setPaymentAmount(""); setPaymentNote("");
       toast.success("Ödeme kaydedildi");
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const deletePayment = useMutation({
@@ -64,9 +67,9 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["payments"] });
       qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
       toast.success("Ödeme silindi");
     },
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   const deleteTransaction = useMutation({
@@ -76,22 +79,18 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["transactions"] });
-      qc.invalidateQueries({ queryKey: ["summary"] });
       toast.success("İşlem silindi");
       onOpenChange(false);
     },
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   if (!transaction) return null;
 
-  const totalPaid = payments.reduce((s, p) => s + Number(p.amount), 0);
-  const remaining = Number(transaction.amount) - totalPaid;
+  // Panel açıkken ödeme eklenince durum da güncellensin diye listeden değil ödemelerden hesaplanır.
+  const status = statusFor(transaction, totalPaid);
   const isReceivable = transaction.type === "receivable";
-  const overdue = isOverdue(transaction.due_date, transaction.status);
-
-  const statusLabel: Record<string, string> = {
-    open: "Açık", partial: "Kısmi Ödendi", paid: "Tamamlandı", cancelled: "İptal",
-  };
+  const overdue = isOverdue(transaction.due_date, status);
 
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -110,8 +109,8 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
                   {formatCurrency(transaction.amount)}
                 </div>
                 <div className="flex items-center gap-2 mt-2">
-                  <Badge variant={transaction.status === "paid" ? "default" : "secondary"}>
-                    {statusLabel[transaction.status]}
+                  <Badge variant={status === "paid" ? "default" : "secondary"}>
+                    {STATUS_LABEL[status]}
                   </Badge>
                   {overdue && (
                     <Badge variant="destructive" className="gap-1">
@@ -142,7 +141,7 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
             </div>
 
             {transaction.description && (
-              <p className="mt-4 text-sm text-foreground bg-muted/50 p-3 rounded-md">{transaction.description}</p>
+              <p className="mt-4 text-sm text-foreground whitespace-pre-wrap bg-muted/50 p-3 rounded-md">{transaction.description}</p>
             )}
 
             <div className="grid grid-cols-3 gap-3 mt-5 pt-5 border-t">
@@ -153,7 +152,7 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
           </Card>
 
           {/* Tahsilat ekleme */}
-          {transaction.status !== "paid" && transaction.status !== "cancelled" && (
+          {paymentsLoaded && status !== "paid" && status !== "cancelled" && (
             <Card className="p-5">
               <h3 className="font-semibold mb-3">{isReceivable ? "Tahsilat Ekle" : "Ödeme Ekle"}</h3>
               <div className="space-y-3">
@@ -182,7 +181,9 @@ export const TransactionDetail = ({ open, onOpenChange, transaction, userId }: P
                       <div className="font-semibold text-success">{formatCurrency(p.amount)}</div>
                       <div className="text-xs text-muted-foreground">{formatDate(p.payment_date)}{p.note ? ` • ${p.note}` : ""}</div>
                     </div>
-                    <Button size="icon" variant="ghost" onClick={() => deletePayment.mutate(p.id)}>
+                    <Button size="icon" variant="ghost" aria-label="Ödemeyi sil" onClick={() => {
+                      if (confirm(`${formatCurrency(p.amount)} tutarındaki ödeme silinsin mi?`)) deletePayment.mutate(p.id);
+                    }}>
                       <Trash2 className="w-4 h-4 text-destructive" />
                     </Button>
                   </Card>

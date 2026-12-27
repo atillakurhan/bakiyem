@@ -16,7 +16,11 @@ import { TransactionDialog } from "@/components/TransactionDialog";
 import { TransactionDetail } from "@/components/TransactionDetail";
 import { ContactDialog } from "@/components/ContactDialog";
 import { FontSizeControl } from "@/components/FontSizeControl";
-import { formatCurrency, formatDate, isOverdue } from "@/lib/format";
+import { errorMessage } from "@/lib/errors";
+import { formatCurrency, formatDate, isOverdue, todayISO } from "@/lib/format";
+import {
+  STATUS_LABEL, allocate, isOpen, paidTotal, parsePayment, remainingOf, summarize, type Transaction,
+} from "@/lib/ledger";
 import { toast } from "sonner";
 import {
   ArrowLeft, Plus, Phone, Mail, MapPin, StickyNote, Edit, Trash2,
@@ -33,15 +37,15 @@ const ContactDetail = () => {
   const [txDialogOpen, setTxDialogOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] = useState<"receivable" | "payable">("receivable");
   const [editOpen, setEditOpen] = useState(false);
-  const [detailTx, setDetailTx] = useState<any>(null);
-  const [quickPaymentTx, setQuickPaymentTx] = useState<any>(null);
+  const [detailTx, setDetailTx] = useState<Transaction | null>(null);
+  const [quickPaymentTx, setQuickPaymentTx] = useState<Transaction | null>(null);
   const [bulkOpen, setBulkOpen] = useState(false);
 
   const { data: contact, isLoading: loadingContact } = useQuery({
     queryKey: ["contact", id],
     enabled: !!user && !!id,
     queryFn: async () => {
-      const { data, error } = await supabase.from("contacts").select("*").eq("id", id).maybeSingle();
+      const { data, error } = await supabase.from("contacts").select("*").eq("id", id!).maybeSingle();
       if (error) throw error;
       return data;
     },
@@ -62,7 +66,7 @@ const ContactDetail = () => {
   });
 
   useEffect(() => {
-    if (contact?.name) document.title = `${contact.name} — Cari Detayı`;
+    if (contact?.name) document.title = `${contact.name} | Bakiyem`;
   }, [contact?.name]);
 
   const deleteContact = useMutation({
@@ -76,31 +80,20 @@ const ContactDetail = () => {
       toast.success("Cari silindi");
       navigate("/");
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
-  const summary = useMemo(() => {
-    let totalR = 0, totalP = 0, paidR = 0, paidP = 0, overdueCount = 0, openCount = 0;
-    transactions.forEach((t: any) => {
-      const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-      if (t.type === "receivable") { totalR += Number(t.amount); paidR += paid; }
-      else { totalP += Number(t.amount); paidP += paid; }
-      if (isOverdue(t.due_date, t.status)) overdueCount++;
-      if (t.status === "open" || t.status === "partial") openCount++;
-    });
-    const remainingR = totalR - paidR;
-    const remainingP = totalP - paidP;
-    return {
-      totalR, totalP, remainingR, remainingP,
-      net: remainingR - remainingP,
-      overdueCount, openCount, count: transactions.length,
-    };
-  }, [transactions]);
+  const summary = useMemo(() => ({
+    ...summarize(transactions),
+    overdueCount: transactions.filter(t => isOverdue(t.due_date, t.status)).length,
+    openCount: transactions.filter(isOpen).length,
+    count: transactions.length,
+  }), [transactions]);
 
   const filteredTx = useMemo(() => {
-    return transactions.filter((t: any) => {
+    return transactions.filter(t => {
       if (tab === "all") return true;
-      if (tab === "open") return t.status === "open" || t.status === "partial";
+      if (tab === "open") return isOpen(t);
       if (tab === "paid") return t.status === "paid";
       return t.type === tab;
     });
@@ -121,10 +114,6 @@ const ContactDetail = () => {
     );
   }
 
-  const statusLabel: Record<string, string> = {
-    open: "Açık", partial: "Kısmi", paid: "Ödendi", cancelled: "İptal",
-  };
-
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
       {/* Header */}
@@ -135,7 +124,7 @@ const ContactDetail = () => {
               <ArrowLeft className="w-4 h-4" />
             </Button>
             <div className="w-10 h-10 rounded-full bg-primary/10 text-primary grid place-items-center font-semibold shrink-0">
-              {contact.name.charAt(0).toUpperCase()}
+              {contact.name.charAt(0).toLocaleUpperCase("tr")}
             </div>
             <div className="min-w-0">
               <h1 className="font-bold text-lg leading-tight truncate">{contact.name}</h1>
@@ -205,16 +194,16 @@ const ContactDetail = () => {
               <span className="text-xs text-muted-foreground">Alacak (Kalan)</span>
               <TrendingUp className="w-4 h-4 text-receivable" />
             </div>
-            <div className="text-xl font-bold text-receivable">{formatCurrency(summary.remainingR)}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">Brüt: {formatCurrency(summary.totalR)}</div>
+            <div className="text-xl font-bold text-receivable">{formatCurrency(summary.remainingReceivable)}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">Brüt: {formatCurrency(summary.totalReceivable)}</div>
           </Card>
           <Card className="p-4 border-l-4 border-l-payable">
             <div className="flex items-center justify-between mb-1">
               <span className="text-xs text-muted-foreground">Verecek (Kalan)</span>
               <TrendingDown className="w-4 h-4 text-payable" />
             </div>
-            <div className="text-xl font-bold text-payable">{formatCurrency(summary.remainingP)}</div>
-            <div className="text-xs text-muted-foreground mt-0.5">Brüt: {formatCurrency(summary.totalP)}</div>
+            <div className="text-xl font-bold text-payable">{formatCurrency(summary.remainingPayable)}</div>
+            <div className="text-xs text-muted-foreground mt-0.5">Brüt: {formatCurrency(summary.totalPayable)}</div>
           </Card>
           <Card className="p-4 border-l-4 border-l-primary">
             <div className="flex items-center justify-between mb-1">
@@ -225,7 +214,7 @@ const ContactDetail = () => {
               {formatCurrency(summary.net)}
             </div>
             <div className="text-xs text-muted-foreground mt-0.5">
-              {summary.net >= 0 ? "Bu kişi size borçlu" : "Bu kişiye borçlusunuz"}
+              {summary.net > 0 ? "Bu cari size borçlu" : summary.net < 0 ? "Bu cariye borçlusunuz" : "Hesap kapalı"}
             </div>
           </Card>
           <Card className="p-4 border-l-4 border-l-warning">
@@ -250,7 +239,7 @@ const ContactDetail = () => {
             onClick={() => setBulkOpen(true)}
             variant="outline"
             className="gap-2 ml-auto"
-            disabled={summary.remainingR <= 0 && summary.remainingP <= 0}
+            disabled={summary.remainingReceivable <= 0 && summary.remainingPayable <= 0}
           >
             <Wallet className="w-4 h-4" />Toplu Tahsilat/Ödeme
           </Button>
@@ -277,9 +266,9 @@ const ContactDetail = () => {
                 </div>
               ) : (
                 <div className="space-y-2">
-                  {filteredTx.map((t: any) => {
-                    const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-                    const remaining = Number(t.amount) - paid;
+                  {filteredTx.map(t => {
+                    const paid = paidTotal(t);
+                    const remaining = remainingOf(t);
                     const overdue = isOverdue(t.due_date, t.status);
                     const isR = t.type === "receivable";
                     const canPay = t.status !== "paid" && t.status !== "cancelled";
@@ -298,7 +287,7 @@ const ContactDetail = () => {
                                 {isR ? "Alacak" : "Verecek"}
                               </span>
                               <Badge variant={t.status === "paid" ? "default" : "secondary"} className="text-xs">
-                                {statusLabel[t.status]}
+                                {STATUS_LABEL[t.status]}
                               </Badge>
                               {overdue && (
                                 <Badge variant="destructive" className="text-xs gap-1">
@@ -327,7 +316,7 @@ const ContactDetail = () => {
                               onClick={(e) => { e.stopPropagation(); setQuickPaymentTx(t); }}
                               title="Hızlı ödeme/tahsilat"
                             >
-                              <Wallet className="w-3.5 h-3.5 mr-1" />Tahsil
+                              <Wallet className="w-3.5 h-3.5 mr-1" />{isR ? "Tahsil et" : "Öde"}
                             </Button>
                           )}
                         </div>
@@ -374,35 +363,34 @@ const ContactDetail = () => {
         onClose={() => setBulkOpen(false)}
         userId={user.id}
         transactions={transactions}
-        remainingR={summary.remainingR}
-        remainingP={summary.remainingP}
+        remainingR={summary.remainingReceivable}
+        remainingP={summary.remainingPayable}
         contactName={contact.name}
       />
     </div>
   );
 };
 
-// Hızlı ödeme/tahsilat dialog
-const QuickPaymentDialog = ({ transaction, onClose, userId }: { transaction: any; onClose: () => void; userId: string }) => {
+// Listeden çıkmadan tek işleme ödeme ekler
+const QuickPaymentDialog = ({ transaction, onClose, userId }: { transaction: Transaction | null; onClose: () => void; userId: string }) => {
   const qc = useQueryClient();
-  const paid = (transaction?.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-  const remaining = transaction ? Number(transaction.amount) - paid : 0;
+  const remaining = transaction ? remainingOf(transaction) : 0;
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState("");
 
   useEffect(() => {
     if (transaction) {
-      setAmount(remaining.toString());
-      setDate(new Date().toISOString().slice(0, 10));
+      setAmount(String(remainingOf(transaction)));
+      setDate(todayISO());
       setNote("");
     }
-  }, [transaction?.id]);
+  }, [transaction]);
 
   const mutation = useMutation({
     mutationFn: async () => {
-      const amt = parseFloat(amount);
-      if (!amt || amt <= 0) throw new Error("Geçerli tutar girin");
+      if (!transaction) return;
+      const amt = parsePayment(amount, remaining);
       const { error } = await supabase.from("payments").insert({
         user_id: userId, transaction_id: transaction.id,
         amount: amt, payment_date: date, note: note || null,
@@ -415,7 +403,7 @@ const QuickPaymentDialog = ({ transaction, onClose, userId }: { transaction: any
       toast.success("Ödeme kaydedildi");
       onClose();
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   if (!transaction) return null;
@@ -452,12 +440,12 @@ const QuickPaymentDialog = ({ transaction, onClose, userId }: { transaction: any
 };
 
 
-// Toplu tahsilat/ödeme dialog — bir kerede büyük bir miktar girilir, FIFO ile açık işlemlere dağıtılır
+// Tek seferde alınan tutarı, vadesi en eskiden başlayarak açık işlemlere dağıtır
 interface BulkProps {
   open: boolean;
   onClose: () => void;
   userId: string;
-  transactions: any[];
+  transactions: Transaction[];
   remainingR: number;
   remainingP: number;
   contactName: string;
@@ -467,7 +455,7 @@ const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, re
   const qc = useQueryClient();
   const [type, setType] = useState<"receivable" | "payable">("receivable");
   const [amount, setAmount] = useState("");
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const [date, setDate] = useState(todayISO());
   const [note, setNote] = useState("");
 
   useEffect(() => {
@@ -475,51 +463,21 @@ const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, re
       // Hangi yön daha mantıklı varsayılan?
       setType(remainingR >= remainingP ? "receivable" : "payable");
       setAmount("");
-      setDate(new Date().toISOString().slice(0, 10));
+      setDate(todayISO());
       setNote("");
     }
   }, [open, remainingR, remainingP]);
 
-  // Seçili tipte açık işlemler — eski tarihliden yeniye doğru (FIFO)
-  const openTx = useMemo(() => {
-    return transactions
-      .filter((t: any) => t.type === type && t.status !== "paid" && t.status !== "cancelled")
-      .map((t: any) => {
-        const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-        return { ...t, _paid: paid, _remaining: Number(t.amount) - paid };
-      })
-      .filter((t: any) => t._remaining > 0)
-      .sort((a: any, b: any) => {
-        const ad = a.due_date || a.issue_date;
-        const bd = b.due_date || b.issue_date;
-        return new Date(ad).getTime() - new Date(bd).getTime();
-      });
-  }, [transactions, type]);
-
   const totalRemaining = type === "receivable" ? remainingR : remainingP;
-
-  // Dağılım önizleme
-  const allocation = useMemo(() => {
-    const amt = parseFloat(amount) || 0;
-    if (amt <= 0) return [] as { tx: any; alloc: number }[];
-    let left = amt;
-    const out: { tx: any; alloc: number }[] = [];
-    for (const t of openTx) {
-      if (left <= 0) break;
-      const a = Math.min(left, t._remaining);
-      out.push({ tx: t, alloc: a });
-      left -= a;
-    }
-    return out;
-  }, [amount, openTx]);
-
   const amountNum = parseFloat(amount) || 0;
-  const allocated = allocation.reduce((s, a) => s + a.alloc, 0);
-  const leftover = Math.max(0, amountNum - allocated);
+  const { rows: allocation, leftover } = useMemo(
+    () => allocate(transactions, type, amountNum),
+    [transactions, type, amountNum]
+  );
 
   const mutation = useMutation({
     mutationFn: async () => {
-      if (amountNum <= 0) throw new Error("Geçerli tutar girin");
+      if (amountNum <= 0) throw new Error("Geçerli bir tutar girin");
       if (allocation.length === 0) throw new Error("Dağıtılacak açık işlem yok");
       const rows = allocation.map(({ tx, alloc }) => ({
         user_id: userId,
@@ -538,14 +496,14 @@ const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, re
       toast.success(`${count} işleme dağıtıldı`);
       onClose();
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle>Toplu Tahsilat / Ödeme — {contactName}</DialogTitle>
+          <DialogTitle>Toplu tahsilat / ödeme: {contactName}</DialogTitle>
         </DialogHeader>
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2">
@@ -602,20 +560,20 @@ const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, re
               {allocation.length === 0 ? (
                 <div className="text-sm text-muted-foreground py-2">Açık işlem yok.</div>
               ) : (
-                allocation.map(({ tx, alloc }) => (
+                allocation.map(({ tx, remaining, alloc }) => (
                   <div key={tx.id} className="flex items-center justify-between text-sm border-b last:border-0 pb-1.5">
                     <div className="min-w-0 flex-1">
                       <div className="truncate">
                         {tx.invoice_number || `İşlem ${formatDate(tx.issue_date)}`}
                       </div>
                       <div className="text-xs text-muted-foreground">
-                        Kalan: {formatCurrency(tx._remaining)}
+                        Kalan: {formatCurrency(remaining)}
                         {tx.due_date && ` • Vade: ${formatDate(tx.due_date)}`}
                       </div>
                     </div>
                     <div className="text-right shrink-0 ml-2">
                       <div className="font-semibold text-success">{formatCurrency(alloc)}</div>
-                      {alloc >= tx._remaining && (
+                      {alloc >= remaining && (
                         <div className="text-xs text-success">Kapanır</div>
                       )}
                     </div>
@@ -624,7 +582,7 @@ const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, re
               )}
               {leftover > 0 && (
                 <div className="flex items-center justify-between text-sm pt-2 border-t text-warning">
-                  <span>Artan (dağıtılamayan)</span>
+                  <span>Kalan bakiyeden fazla</span>
                   <span className="font-semibold">{formatCurrency(leftover)}</span>
                 </div>
               )}
@@ -635,7 +593,7 @@ const BulkPaymentDialog = ({ open, onClose, userId, transactions, remainingR, re
           <Button variant="outline" onClick={onClose}>İptal</Button>
           <Button
             onClick={() => mutation.mutate()}
-            disabled={mutation.isPending || amountNum <= 0 || allocation.length === 0}
+            disabled={mutation.isPending || allocation.length === 0 || leftover > 0}
           >
             {mutation.isPending && <Loader2 className="w-4 h-4 mr-2 animate-spin" />}
             Dağıt ve Kaydet

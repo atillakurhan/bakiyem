@@ -14,7 +14,12 @@ import { TransactionDialog } from "@/components/TransactionDialog";
 import { TransactionDetail } from "@/components/TransactionDetail";
 import { ContactDialog } from "@/components/ContactDialog";
 import { FontSizeControl } from "@/components/FontSizeControl";
-import { formatCurrency, formatDate, isOverdue } from "@/lib/format";
+import { errorMessage } from "@/lib/errors";
+import { transactionsToCsv } from "@/lib/csv";
+import { formatCurrency, formatDate, isOverdue, matches, todayISO } from "@/lib/format";
+import {
+  STATUS_LABEL, isOpen, paidTotal, remainingOf, summarize, type Contact, type Transaction,
+} from "@/lib/ledger";
 import { toast } from "sonner";
 import {
   Wallet, Plus, Search, LogOut, TrendingUp, TrendingDown, Users,
@@ -33,11 +38,11 @@ const Dashboard = () => {
   const [txDialogOpen, setTxDialogOpen] = useState(false);
   const [txDefaultType, setTxDefaultType] = useState<"receivable" | "payable">("receivable");
   const [contactDialogOpen, setContactDialogOpen] = useState(false);
-  const [editContact, setEditContact] = useState<any>(null);
+  const [editContact, setEditContact] = useState<Contact | null>(null);
   const [contactSearch, setContactSearch] = useState("");
-  const [detailTx, setDetailTx] = useState<any>(null);
+  const [detailTx, setDetailTx] = useState<Transaction | null>(null);
 
-  useEffect(() => { document.title = "Cari Takip — Alacak Verecek Yönetimi"; }, []);
+  useEffect(() => { document.title = "Bakiyem | Alacak ve verecek takibi"; }, []);
 
   const { data: transactions = [], isLoading: loadingTx } = useQuery({
     queryKey: ["transactions"],
@@ -72,92 +77,49 @@ const Dashboard = () => {
       qc.invalidateQueries({ queryKey: ["transactions"] });
       toast.success("Cari silindi");
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
-  // Hesaplamalar
-  const summary = useMemo(() => {
-    let totalReceivable = 0, totalPayable = 0, paidReceivable = 0, paidPayable = 0, overdueCount = 0;
-    transactions.forEach((t: any) => {
-      const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-      if (t.type === "receivable") {
-        totalReceivable += Number(t.amount);
-        paidReceivable += paid;
-      } else {
-        totalPayable += Number(t.amount);
-        paidPayable += paid;
-      }
-      if (isOverdue(t.due_date, t.status)) overdueCount++;
-    });
-    return {
-      totalReceivable, totalPayable,
-      remainingReceivable: totalReceivable - paidReceivable,
-      remainingPayable: totalPayable - paidPayable,
-      net: (totalReceivable - paidReceivable) - (totalPayable - paidPayable),
-      overdueCount,
-    };
-  }, [transactions]);
+  const summary = useMemo(() => ({
+    ...summarize(transactions),
+    overdueCount: transactions.filter(t => isOverdue(t.due_date, t.status)).length,
+  }), [transactions]);
 
-  // Cari özetleri
+  // Cari başına kalan alacak, verecek ve açık işlem sayısı
   const contactSummaries = useMemo(() => {
-    const map = new Map<string, { contact: any; receivable: number; payable: number; openCount: number }>();
-    contacts.forEach((c: any) => map.set(c.id, { contact: c, receivable: 0, payable: 0, openCount: 0 }));
-    transactions.forEach((t: any) => {
-      const e = map.get(t.contact_id);
-      if (!e) return;
-      const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-      const remaining = Number(t.amount) - paid;
-      if (t.status === "open" || t.status === "partial") e.openCount++;
-      if (t.type === "receivable") e.receivable += remaining;
-      else e.payable += remaining;
+    const byContact = new Map<string, Transaction[]>();
+    transactions.forEach(t => byContact.set(t.contact_id, [...(byContact.get(t.contact_id) ?? []), t]));
+    return contacts.map(contact => {
+      const own = byContact.get(contact.id) ?? [];
+      const totals = summarize(own);
+      return {
+        contact,
+        receivable: totals.remainingReceivable,
+        payable: totals.remainingPayable,
+        openCount: own.filter(isOpen).length,
+      };
     });
-    return Array.from(map.values());
   }, [transactions, contacts]);
 
-  // Filtreleme
-  const filteredTx = useMemo(() => {
-    return transactions.filter((t: any) => {
-      if (tab === "receivable" && t.type !== "receivable") return false;
-      if (tab === "payable" && t.type !== "payable") return false;
-      if (statusFilter !== "all" && t.status !== statusFilter) return false;
-      if (contactFilter !== "all" && t.contact_id !== contactFilter) return false;
-      if (search) {
-        const s = search.toLowerCase();
-        const inName = t.contact?.name?.toLowerCase().includes(s);
-        const inDesc = t.description?.toLowerCase().includes(s);
-        const inInv = t.invoice_number?.toLowerCase().includes(s);
-        if (!inName && !inDesc && !inInv) return false;
-      }
-      return true;
-    });
-  }, [transactions, tab, statusFilter, contactFilter, search]);
+  const filteredTx = useMemo(() => transactions.filter(t =>
+    (tab === "all" || t.type === tab) &&
+    (statusFilter === "all" || t.status === statusFilter) &&
+    (contactFilter === "all" || t.contact_id === contactFilter) &&
+    matches(search, t.contact?.name, t.description, t.invoice_number)
+  ), [transactions, tab, statusFilter, contactFilter, search]);
 
   const exportCsv = () => {
-    const rows = [["Tip", "Cari", "Tutar", "Ödenen", "Kalan", "Düzenleme", "Vade", "Durum", "Fatura No", "Açıklama"]];
-    filteredTx.forEach((t: any) => {
-      const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-      rows.push([
-        t.type === "receivable" ? "Alacak" : "Verecek",
-        t.contact?.name ?? "",
-        String(t.amount), String(paid), String(Number(t.amount) - paid),
-        t.issue_date ?? "", t.due_date ?? "",
-        t.status, t.invoice_number ?? "", t.description ?? "",
-      ]);
-    });
-    const csv = "\uFEFF" + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(";")).join("\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+    const blob = new Blob([transactionsToCsv(filteredTx)], { type: "text/csv;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
-    a.href = url; a.download = `cari-rapor-${new Date().toISOString().slice(0,10)}.csv`;
-    a.click(); URL.revokeObjectURL(url);
+    a.href = url;
+    a.download = `cari-rapor-${todayISO()}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
   };
 
   if (loading) return <div className="min-h-screen grid place-items-center"><Loader2 className="animate-spin" /></div>;
   if (!user) return <Navigate to="/auth" replace />;
-
-  const statusLabel: Record<string, string> = {
-    open: "Açık", partial: "Kısmi", paid: "Ödendi", cancelled: "İptal",
-  };
 
   return (
     <div className="min-h-screen bg-gradient-to-b from-background to-muted/30">
@@ -169,14 +131,14 @@ const Dashboard = () => {
               <Wallet className="w-5 h-5" />
             </div>
             <div>
-              <h1 className="font-bold text-lg leading-tight">Cari Takip</h1>
-              <p className="text-xs text-muted-foreground">{user.email}</p>
+              <h1 className="font-bold text-lg leading-tight">Bakiyem</h1>
+              <p className="text-xs text-muted-foreground truncate max-w-[140px] sm:max-w-none">{user.email}</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <FontSizeControl />
-            <Button variant="ghost" size="sm" onClick={signOut}>
-              <LogOut className="w-4 h-4 mr-2" />Çıkış
+            <Button variant="ghost" size="sm" onClick={signOut} aria-label="Çıkış yap">
+              <LogOut className="w-4 h-4 sm:mr-2" /><span className="hidden sm:inline">Çıkış</span>
             </Button>
           </div>
         </div>
@@ -232,7 +194,7 @@ const Dashboard = () => {
           <Button onClick={() => { setEditContact(null); setContactDialogOpen(true); }} variant="outline" className="gap-2">
             <Users className="w-4 h-4" />Yeni Cari
           </Button>
-          <Button onClick={exportCsv} variant="outline" className="gap-2 ml-auto">
+          <Button onClick={exportCsv} variant="outline" className="gap-2 ml-auto" disabled={filteredTx.length === 0}>
             <Download className="w-4 h-4" />CSV İndir
           </Button>
         </div>
@@ -273,7 +235,7 @@ const Dashboard = () => {
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
                     <SelectItem value="all">Tüm Cariler</SelectItem>
-                    {contacts.map((c: any) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+                    {contacts.map(c => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
                   </SelectContent>
                 </Select>
               </div>
@@ -284,13 +246,17 @@ const Dashboard = () => {
             ) : filteredTx.length === 0 ? (
               <Card className="p-12 text-center">
                 <FileText className="w-12 h-12 text-muted-foreground mx-auto mb-3" />
-                <p className="text-muted-foreground">Henüz işlem yok. Yukarıdaki butonlardan ekleyebilirsiniz.</p>
+                <p className="text-muted-foreground">
+                  {transactions.length === 0
+                    ? "Henüz işlem yok. Yukarıdaki butonlardan ekleyebilirsiniz."
+                    : "Seçtiğiniz filtrelere uyan işlem yok."}
+                </p>
               </Card>
             ) : (
               <div className="space-y-2">
-                {filteredTx.map((t: any) => {
-                  const paid = (t.payments ?? []).reduce((s: number, p: any) => s + Number(p.amount), 0);
-                  const remaining = Number(t.amount) - paid;
+                {filteredTx.map(t => {
+                  const paid = paidTotal(t);
+                  const remaining = remainingOf(t);
                   const overdue = isOverdue(t.due_date, t.status);
                   const isR = t.type === "receivable";
                   return (
@@ -304,7 +270,7 @@ const Dashboard = () => {
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="font-semibold truncate">{t.contact?.name}</span>
                             <Badge variant={t.status === "paid" ? "default" : "secondary"} className="text-xs">
-                              {statusLabel[t.status]}
+                              {STATUS_LABEL[t.status]}
                             </Badge>
                             {overdue && <Badge variant="destructive" className="text-xs gap-1"><AlertCircle className="w-3 h-3" />Geçmiş</Badge>}
                           </div>
@@ -344,15 +310,9 @@ const Dashboard = () => {
               </div>
             </Card>
             {(() => {
-              const s = contactSearch.toLowerCase().trim();
-              const filtered = s
-                ? contactSummaries.filter(({ contact }) =>
-                    contact.name?.toLowerCase().includes(s) ||
-                    contact.phone?.toLowerCase().includes(s) ||
-                    contact.email?.toLowerCase().includes(s) ||
-                    contact.address?.toLowerCase().includes(s)
-                  )
-                : contactSummaries;
+              const filtered = contactSummaries.filter(({ contact }) =>
+                matches(contactSearch, contact.name, contact.phone, contact.email, contact.address)
+              );
               if (contactSummaries.length === 0) {
                 return (
                   <Card className="p-12 text-center">
@@ -379,12 +339,12 @@ const Dashboard = () => {
                   >
                     <div className="flex items-center gap-4">
                       <div className="w-11 h-11 rounded-full bg-primary/10 text-primary grid place-items-center font-semibold shrink-0">
-                        {contact.name.charAt(0).toUpperCase()}
+                        {contact.name.charAt(0).toLocaleUpperCase("tr")}
                       </div>
                       <div className="flex-1 min-w-0">
                         <div className="font-semibold truncate">{contact.name}</div>
                         <div className="text-xs text-muted-foreground truncate">
-                          {contact.phone || contact.email || contact.address || "—"}
+                          {contact.phone || contact.email || contact.address || "İletişim bilgisi yok"}
                           {openCount > 0 && ` • ${openCount} açık işlem`}
                         </div>
                       </div>

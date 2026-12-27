@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
 
-// ---- Mock supabase client (hoisted so vi.mock can access it) ----
+// Gerçek Supabase yerine sahte istemci
 const { authMock, toastMock } = vi.hoisted(() => ({
   authMock: {
     signInWithPassword: vi.fn(),
@@ -26,9 +27,8 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 vi.mock("sonner", () => ({ toast: toastMock, Toaster: () => null }));
 
-// ---- Mock font size hook (used indirectly by some pages) ----
 vi.mock("@/hooks/useFontSize", () => ({
-  FontSizeProvider: ({ children }: any) => children,
+  FontSizeProvider: ({ children }: { children: React.ReactNode }) => children,
   useFontSize: () => ({ fontSize: 16, setFontSize: vi.fn() }),
 }));
 
@@ -37,10 +37,10 @@ import ResetPassword from "@/pages/ResetPassword";
 import { AuthProvider } from "@/hooks/useAuth";
 
 const renderWithRouter = (initialEntries: string[]) => {
-  // Sync jsdom's window.location with the initial route so components that
-  // read window.location.search/hash (PKCE ?code=..., error_description) work.
+  // Sayfalar kodu window.location üzerinden okuduğu için adresi de eşitle.
   window.history.replaceState({}, "", initialEntries[0]);
   return render(
+    <QueryClientProvider client={new QueryClient()}>
     <MemoryRouter initialEntries={initialEntries}>
       <AuthProvider>
         <Routes>
@@ -50,6 +50,7 @@ const renderWithRouter = (initialEntries: string[]) => {
         </Routes>
       </AuthProvider>
     </MemoryRouter>
+    </QueryClientProvider>
   );
 };
 
@@ -118,7 +119,7 @@ describe("Şifre sıfırlama akışı", () => {
       screen.getByRole("button", { name: /Sıfırlama Bağlantısı Gönder/i })
     );
     await waitFor(() =>
-      expect(toastMock.error).toHaveBeenCalledWith("rate limit")
+      expect(toastMock.error).toHaveBeenCalledWith("Çok sık denendi, biraz bekleyip tekrar dene")
     );
   });
 

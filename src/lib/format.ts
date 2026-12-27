@@ -17,12 +17,17 @@ export const formatDate = (date: string | Date | null | undefined) => {
   }).format(d);
 };
 
-export const isOverdue = (dueDate: string | null | undefined, status: string) => {
-  if (!dueDate || status === "paid" || status === "cancelled") return false;
-  return new Date(dueDate) < new Date(new Date().toDateString());
+/** Yerel tarihi YYYY-AA-GG verir. toISOString UTC kullandığı için gece yarısından sonra dünü döndürür. */
+export const todayISO = (d = new Date()) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** Türkçe harflere uygun, büyük/küçük harf duyarsız arama. */
+export const matches = (query: string, ...fields: (string | null | undefined)[]) => {
+  const q = query.toLocaleLowerCase("tr").trim();
+  return !q || fields.some(f => f?.toLocaleLowerCase("tr").includes(q));
 };
 
-export const daysUntil = (date: string) => {
-  const diff = new Date(date).getTime() - new Date(new Date().toDateString()).getTime();
-  return Math.ceil(diff / (1000 * 60 * 60 * 24));
+export const isOverdue = (dueDate: string | null | undefined, status: string) => {
+  if (!dueDate || status === "paid" || status === "cancelled") return false;
+  return dueDate < todayISO();
 };

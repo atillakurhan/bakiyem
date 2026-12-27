@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card } from "@/components/ui/card";
+import { errorMessage } from "@/lib/errors";
 import { toast } from "sonner";
 import { Wallet, Loader2 } from "lucide-react";
 
@@ -20,8 +21,8 @@ const Auth = () => {
   const [submitting, setSubmitting] = useState(false);
 
   useEffect(() => {
-    document.title = "Giriş Yap | Cari Takip";
-    // If user arrived here with a recovery/reset code, forward to reset page
+    document.title = "Giriş Yap | Bakiyem";
+    // Sıfırlama bağlantısı yanlışlıkla bu sayfaya düşerse doğru sayfaya yönlendir
     const params = new URLSearchParams(window.location.search);
     if (params.get("code") || window.location.hash.includes("type=recovery")) {
       navigate("/reset-password" + window.location.search + window.location.hash, { replace: true });
@@ -36,7 +37,7 @@ const Auth = () => {
     setSubmitting(true);
     try {
       if (mode === "signup") {
-        const { error } = await supabase.auth.signUp({
+        const { data, error } = await supabase.auth.signUp({
           email, password,
           options: {
             emailRedirectTo: `${window.location.origin}/`,
@@ -44,7 +45,10 @@ const Auth = () => {
           },
         });
         if (error) throw error;
-        toast.success("Hesap oluşturuldu! Giriş yapabilirsiniz.");
+        toast.success(data.session
+          ? "Hesabınız hazır"
+          : "Hesap oluşturuldu. E-postanıza gelen bağlantıyla doğrulayıp giriş yapabilirsiniz.");
+        if (!data.session) setMode("login");
       } else if (mode === "forgot") {
         const { error } = await supabase.auth.resetPasswordForEmail(email, {
           redirectTo: `${window.location.origin}/reset-password`,
@@ -57,8 +61,8 @@ const Auth = () => {
         if (error) throw error;
         navigate("/");
       }
-    } catch (err: any) {
-      toast.error(err.message ?? "Bir hata oluştu");
+    } catch (err) {
+      toast.error(errorMessage(err));
     } finally {
       setSubmitting(false);
     }
@@ -71,7 +75,7 @@ const Auth = () => {
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-primary text-primary-foreground mb-4 shadow-lg">
             <Wallet className="w-7 h-7" />
           </div>
-          <h1 className="text-3xl font-bold tracking-tight">Cari Takip</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Bakiyem</h1>
           <p className="text-muted-foreground mt-2">Alacak ve verecek hesaplarınızı kolayca yönetin</p>
         </div>
 

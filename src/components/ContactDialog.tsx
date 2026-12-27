@@ -6,6 +6,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { errorMessage } from "@/lib/errors";
+import type { Contact } from "@/lib/ledger";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 
@@ -13,7 +15,7 @@ interface Props {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   userId: string;
-  initial?: any;
+  initial?: Contact | null;
   onCreated?: (id: string) => void;
 }
 
@@ -42,12 +44,14 @@ export const ContactDialog = ({ open, onOpenChange, userId, initial, onCreated }
     },
     onSuccess: (id) => {
       qc.invalidateQueries({ queryKey: ["contacts"] });
+      qc.invalidateQueries({ queryKey: ["contact"] });
+      qc.invalidateQueries({ queryKey: ["transactions"] });
       toast.success(initial?.id ? "Cari güncellendi" : "Cari eklendi");
       if (!initial?.id && onCreated && id) onCreated(id);
       setForm({ name: "", phone: "", email: "", address: "", notes: "" });
       onOpenChange(false);
     },
-    onError: (e: any) => toast.error(e.message),
+    onError: (e) => toast.error(errorMessage(e)),
   });
 
   return (
